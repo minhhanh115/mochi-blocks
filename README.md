@@ -81,4 +81,4 @@ Logic trò chơi được tách biệt hoàn toàn khỏi giao diện Jetpack Co
 
 - **Họ tên:** Nguyễn Minh Hạnh
 - **MSSV:** K235480106023
-- **Lớp:** 59KMT
+- **Lớp:** 59KTP
