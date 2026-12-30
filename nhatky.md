@@ -2,7 +2,7 @@
 
 - **Họ tên:** Nguyễn Minh Hạnh
 - **MSSV:** K235480106023
-- **Lớp:** 59KMT
+- **Lớp:** 59KTP
 - **Học phần:** Phát triển ứng dụng trên thiết bị di động (Android), mã TEE0419
 
 ## 1. Ý tưởng và yêu cầu
