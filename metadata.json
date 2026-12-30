@@ -1,0 +1,6 @@
+{
+  "name": "Mochi Blocks",
+  "description": "Trò chơi xếp khối 8x8 ngoại tuyến phong cách bánh mochi pastel dễ thương bằng Kotlin và Jetpack Compose.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
