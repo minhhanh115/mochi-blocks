@@ -3,6 +3,18 @@ package com.example.game.model
 import kotlin.random.Random
 
 /**
+ * Trọng số xác suất cho 4 bậc kích thước/độ phức tạp khối theo chế độ chơi và cấp độ khó hiện tại.
+ */
+data class ShapeDifficultyWeights(
+    val tinyWeight: Int,
+    val smallWeight: Int,
+    val complexWeight: Int,
+    val largeWeight: Int
+) {
+    val total: Int get() = tinyWeight + smallWeight + complexWeight + largeWeight
+}
+
+/**
  * Kho hình dạng chuẩn của trò chơi Mochi Blocks.
  * Bao gồm: 1 ô, thanh 2-5 ô (ngang/dọc), vuông 2x2 và 3x3, chữ L, chữ T và chữ Z.
  * Khối không xoay được trong quá trình chơi.
@@ -68,37 +80,77 @@ object BlockShapes {
     val S_H = shape("s_h", "chữ Z", 0 to 1, 0 to 2, 1 to 0, 1 to 1)
     val S_V = shape("s_v", "chữ Z", 0 to 0, 1 to 0, 1 to 1, 2 to 1)
 
-    val singleGroup = listOf(SINGLE_1X1)
-    val barGroup = listOf(
-        LINE_2_H, LINE_2_V,
+    // Phân nhóm theo kích thước và độ phức tạp để điều chỉnh độ khó tăng dần theo chế độ
+    val tinyGroup = listOf(SINGLE_1X1, LINE_2_H, LINE_2_V)
+    val smallGroup = listOf(
         LINE_3_H, LINE_3_V,
+        SQUARE_2X2,
+        L3_BOTTOM_LEFT, L3_BOTTOM_RIGHT, L3_TOP_LEFT, L3_TOP_RIGHT
+    )
+    val complexGroup = listOf(
         LINE_4_H, LINE_4_V,
-        LINE_5_H, LINE_5_V
+        L4_NORMAL, L4_MIRROR, L4_FLAT_R, L4_FLAT_L,
+        T_DOWN, T_UP, T_RIGHT, T_LEFT,
+        Z_H, Z_V, S_H, S_V
     )
-    val squareGroup = listOf(SQUARE_2X2, SQUARE_2X2, SQUARE_3X3)
-    val lGroup = listOf(
-        L3_BOTTOM_LEFT, L3_BOTTOM_RIGHT, L3_TOP_LEFT, L3_TOP_RIGHT,
-        L4_NORMAL, L4_MIRROR, L4_FLAT_R, L4_FLAT_L
-    )
-    val tGroup = listOf(T_DOWN, T_UP, T_RIGHT, T_LEFT)
-    val zGroup = listOf(Z_H, Z_V, S_H, S_V)
+    val largeGroup = listOf(LINE_5_H, LINE_5_V, SQUARE_3X3)
 
-    val allShapes: List<BlockShape> = (
-        singleGroup + barGroup + listOf(SQUARE_2X2, SQUARE_3X3) + lGroup + tGroup + zGroup
-    )
+    val allShapes: List<BlockShape> = tinyGroup + smallGroup + complexGroup + largeGroup
 
     /**
-     * Chọn ngẫu nhiên một khối theo phân bố cân bằng giữa các nhóm hình.
+     * Tính trọng số nhóm khối theo chế độ chơi và cấp độ khó (bắt đầu từ 0):
+     * - Dễ: ban đầu chủ yếu khối nhỏ, tăng chậm mỗi 500 điểm.
+     * - Trung bình: cân bằng, tăng mỗi 300 điểm.
+     * - Khó: ngay từ đầu đã có nhiều khối lớn & phức tạp, tăng nhanh mỗi 150 điểm.
      */
-    fun randomShape(random: Random = Random.Default): BlockShape {
-        val roll = random.nextInt(100)
+    fun weightsFor(mode: GameMode, difficultyLevel: Int): ShapeDifficultyWeights {
+        val level = difficultyLevel.coerceAtLeast(0)
+        return when (mode) {
+            GameMode.EASY -> {
+                val step = level.coerceAtMost(8)
+                ShapeDifficultyWeights(
+                    tinyWeight = (44 - step * 3).coerceAtLeast(18),
+                    smallWeight = (42 - step * 2).coerceAtLeast(24),
+                    complexWeight = (12 + step * 3).coerceAtMost(36),
+                    largeWeight = (2 + step * 2).coerceAtMost(22)
+                )
+            }
+            GameMode.MEDIUM -> {
+                val step = level.coerceAtMost(7)
+                ShapeDifficultyWeights(
+                    tinyWeight = (26 - step * 2).coerceAtLeast(10),
+                    smallWeight = (36 - step * 2).coerceAtLeast(20),
+                    complexWeight = (28 + step * 2).coerceAtMost(42),
+                    largeWeight = (10 + step * 2).coerceAtMost(28)
+                )
+            }
+            GameMode.HARD -> {
+                val step = level.coerceAtMost(6)
+                ShapeDifficultyWeights(
+                    tinyWeight = (12 - step).coerceAtLeast(5),
+                    smallWeight = (24 - step * 2).coerceAtLeast(12),
+                    complexWeight = (38 + step).coerceAtMost(45),
+                    largeWeight = (26 + step * 2).coerceAtMost(38)
+                )
+            }
+        }
+    }
+
+    /**
+     * Chọn ngẫu nhiên một khối theo chế độ chơi và cấp độ khó hiện tại.
+     */
+    fun randomShape(
+        mode: GameMode = GameMode.MEDIUM,
+        difficultyLevel: Int = 0,
+        random: Random = Random.Default
+    ): BlockShape {
+        val w = weightsFor(mode, difficultyLevel)
+        val roll = random.nextInt(w.total)
         val group = when {
-            roll < 10 -> singleGroup
-            roll < 38 -> barGroup
-            roll < 54 -> squareGroup
-            roll < 72 -> lGroup
-            roll < 86 -> tGroup
-            else -> zGroup
+            roll < w.tinyWeight -> tinyGroup
+            roll < w.tinyWeight + w.smallWeight -> smallGroup
+            roll < w.tinyWeight + w.smallWeight + w.complexWeight -> complexGroup
+            else -> largeGroup
         }
         return group[random.nextInt(group.size)]
     }

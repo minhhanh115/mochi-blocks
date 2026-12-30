@@ -6,7 +6,9 @@ import androidx.lifecycle.viewModelScope
 import com.example.data.HighScoreRepository
 import com.example.game.logic.GameEngine
 import com.example.game.model.BlockColor
+import com.example.game.model.GameMode
 import com.example.game.model.GameUiState
+import com.example.game.model.MilestoneCelebration
 import com.example.game.model.PlacementPreview
 import com.example.game.model.ScoreFeedback
 import com.example.game.model.TrayPiece
@@ -19,7 +21,8 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 /**
- * ViewModel tách hoàn toàn logic trò chơi Mochi Blocks khỏi giao diện Jetpack Compose.
+ * ViewModel tách hoàn toàn logic trò chơi Mochi Blocks khỏi giao diện Jetpack Compose,
+ * quản lý 3 chế độ chơi (Dễ, Trung bình, Khó), chúc mừng mốc điểm duy nhất mỗi ván và lưu kỷ lục riêng.
  */
 class GameViewModel(
     private val highScoreRepository: HighScoreRepository,
@@ -31,26 +34,79 @@ class GameViewModel(
     private var pendingClearJob: Job? = null
     private var pendingPostClearBoard: List<List<BlockColor?>>? = null
 
-    private val _uiState = MutableStateFlow(createInitialState())
+    private val _uiState = MutableStateFlow(createMenuState())
     val uiState: StateFlow<GameUiState> = _uiState.asStateFlow()
 
-    private fun createInitialState(): GameUiState {
+    private fun createMenuState(): GameUiState {
+        return GameUiState(
+            selectedMode = null,
+            highScoresByMode = highScoreRepository.getAllHighScores(),
+            board = engine.createEmptyBoard(),
+            tray = listOf(null, null, null),
+            placeableTrayIndices = emptySet(),
+            score = 0,
+            highScore = 0,
+            isNewRecord = false,
+            difficultyLevel = 0,
+            shownMilestones = emptySet(),
+            activeMilestoneCelebration = null,
+            consecutiveClears = 0,
+            clearingCells = emptyList(),
+            lastFeedback = null,
+            isGameOver = false
+        )
+    }
+
+    private fun createModeGameState(mode: GameMode): GameUiState {
         val board = engine.createEmptyBoard()
-        val tray: List<TrayPiece?> = engine.generateTray()
-        val highScore = highScoreRepository.getHighScore()
+        val tray: List<TrayPiece?> = engine.generateTray(board = board, mode = mode, difficultyLevel = 0)
+        val allHighScores = highScoreRepository.getAllHighScores()
+        val modeHighScore = allHighScores[mode] ?: 0
         val placeable = engine.findPlaceableIndices(board, tray)
         return GameUiState(
+            selectedMode = mode,
+            highScoresByMode = allHighScores,
             board = board,
             tray = tray,
             placeableTrayIndices = placeable,
             score = 0,
-            highScore = highScore,
+            highScore = modeHighScore,
             isNewRecord = false,
+            difficultyLevel = 0,
+            shownMilestones = emptySet(),
+            activeMilestoneCelebration = null,
             consecutiveClears = 0,
             clearingCells = emptyList(),
             lastFeedback = null,
             isGameOver = placeable.isEmpty()
         )
+    }
+
+    /**
+     * Chọn chế độ chơi và bắt đầu ván mới.
+     */
+    fun selectMode(mode: GameMode) {
+        pendingClearJob?.cancel()
+        pendingClearJob = null
+        pendingPostClearBoard = null
+        _uiState.value = createModeGameState(mode)
+    }
+
+    /**
+     * Quay lại màn hình chọn chế độ chơi và làm mới bảng kỷ lục của cả 3 chế độ.
+     */
+    fun returnToModeSelection() {
+        pendingClearJob?.cancel()
+        pendingClearJob = null
+        pendingPostClearBoard = null
+        _uiState.value = createMenuState()
+    }
+
+    /**
+     * Đóng giao diện chúc mừng mốc điểm và tiếp tục ván chơi với nguyên bảng và điểm hiện tại.
+     */
+    fun dismissMilestoneCelebration() {
+        _uiState.update { it.copy(activeMilestoneCelebration = null) }
     }
 
     /**
@@ -68,11 +124,11 @@ class GameViewModel(
      * Trả về true nếu đặt thành công.
      */
     fun tryPlacePiece(trayIndex: Int, anchorRow: Int, anchorCol: Int): Boolean {
-        // Nếu đang có hiệu ứng xóa hàng từ lượt trước chưa kết thúc, hoàn tất ngay để tránh xung đột.
         flushPendingClearIfAny()
 
         val currentState = _uiState.value
-        if (currentState.isGameOver) return false
+        val mode = currentState.selectedMode ?: return false
+        if (currentState.isGameOver || currentState.activeMilestoneCelebration != null) return false
         val piece = currentState.tray.getOrNull(trayIndex) ?: return false
 
         val outcome = engine.placePiece(
@@ -86,8 +142,29 @@ class GameViewModel(
         val updatedScore = currentState.score + outcome.totalPointsEarned
         val brokeRecord = updatedScore > currentState.highScore
         val updatedHighScore = maxOf(currentState.highScore, updatedScore)
-        if (brokeRecord) {
-            highScoreRepository.saveHighScore(updatedHighScore)
+        val updatedHighScoresMap = if (brokeRecord) {
+            highScoreRepository.saveHighScore(mode, updatedHighScore)
+            currentState.highScoresByMode + (mode to updatedHighScore)
+        } else {
+            currentState.highScoresByMode
+        }
+
+        val newDifficultyLevel = mode.difficultyLevelForScore(updatedScore)
+        var updatedShownMilestones = currentState.shownMilestones
+        var newCelebration = currentState.activeMilestoneCelebration
+
+        if (newDifficultyLevel > currentState.difficultyLevel) {
+            val highestMilestoneScore = newDifficultyLevel * mode.difficultyStepScore
+            if (highestMilestoneScore !in updatedShownMilestones) {
+                val newlyReached = ((currentState.difficultyLevel + 1)..newDifficultyLevel)
+                    .map { it * mode.difficultyStepScore }
+                updatedShownMilestones = updatedShownMilestones + newlyReached
+                newCelebration = MilestoneCelebration(
+                    milestoneScore = highestMilestoneScore,
+                    level = newDifficultyLevel,
+                    mode = mode
+                )
+            }
         }
 
         val updatedTray = currentState.tray.toMutableList().apply {
@@ -103,7 +180,6 @@ class GameViewModel(
         )
 
         if (outcome.linesCleared > 0) {
-            // Giữ các ô bị xóa trên lưới trong khoảng clearAnimationDurationMs để chạy hiệu ứng mờ dần.
             pendingPostClearBoard = outcome.boardAfterClear
             _uiState.update {
                 it.copy(
@@ -112,7 +188,11 @@ class GameViewModel(
                     placeableTrayIndices = engine.findPlaceableIndices(outcome.boardAfterClear, updatedTray),
                     score = updatedScore,
                     highScore = updatedHighScore,
+                    highScoresByMode = updatedHighScoresMap,
                     isNewRecord = it.isNewRecord || brokeRecord,
+                    difficultyLevel = newDifficultyLevel,
+                    shownMilestones = updatedShownMilestones,
+                    activeMilestoneCelebration = newCelebration,
                     consecutiveClears = outcome.newConsecutiveClears,
                     clearingCells = outcome.clearingCells,
                     lastFeedback = feedback
@@ -127,11 +207,16 @@ class GameViewModel(
             }
         } else {
             val nextTray = if (updatedTray.all { it == null }) {
-                engine.generateTray()
+                engine.generateTray(
+                    board = outcome.boardAfterClear,
+                    mode = mode,
+                    difficultyLevel = newDifficultyLevel
+                )
             } else {
                 updatedTray
             }
             val placeable = engine.findPlaceableIndices(outcome.boardAfterClear, nextTray)
+            val gameOver = placeable.isEmpty()
             _uiState.update {
                 it.copy(
                     board = outcome.boardAfterClear,
@@ -139,11 +224,15 @@ class GameViewModel(
                     placeableTrayIndices = placeable,
                     score = updatedScore,
                     highScore = updatedHighScore,
+                    highScoresByMode = updatedHighScoresMap,
                     isNewRecord = it.isNewRecord || brokeRecord,
+                    difficultyLevel = newDifficultyLevel,
+                    shownMilestones = updatedShownMilestones,
+                    activeMilestoneCelebration = if (gameOver) null else newCelebration,
                     consecutiveClears = outcome.newConsecutiveClears,
                     clearingCells = emptyList(),
                     lastFeedback = feedback,
-                    isGameOver = placeable.isEmpty()
+                    isGameOver = gameOver
                 )
             }
         }
@@ -162,30 +251,38 @@ class GameViewModel(
         pendingPostClearBoard = null
         pendingClearJob = null
         _uiState.update { state ->
+            val mode = state.selectedMode ?: return@update state
             val nextTray = if (state.tray.all { it == null }) {
-                engine.generateTray()
+                engine.generateTray(
+                    board = clearedBoard,
+                    mode = mode,
+                    difficultyLevel = state.difficultyLevel
+                )
             } else {
                 state.tray
             }
             val placeable = engine.findPlaceableIndices(clearedBoard, nextTray)
+            val gameOver = placeable.isEmpty()
             state.copy(
                 board = clearedBoard,
                 tray = nextTray,
                 placeableTrayIndices = placeable,
                 clearingCells = emptyList(),
-                isGameOver = placeable.isEmpty()
+                activeMilestoneCelebration = if (gameOver) null else state.activeMilestoneCelebration,
+                isGameOver = gameOver
             )
         }
     }
 
     /**
-     * Bắt đầu ván mới và giữ nguyên điểm cao nhất đã lưu.
+     * Bắt đầu ván mới trong chế độ đang chọn và giữ nguyên điểm cao nhất đã lưu.
      */
     fun restartGame() {
+        val currentMode = _uiState.value.selectedMode ?: return
         pendingClearJob?.cancel()
         pendingClearJob = null
         pendingPostClearBoard = null
-        _uiState.value = createInitialState()
+        _uiState.value = createModeGameState(currentMode)
     }
 
     companion object {

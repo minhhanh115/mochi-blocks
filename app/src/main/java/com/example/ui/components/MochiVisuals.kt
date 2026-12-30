@@ -10,6 +10,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -585,3 +586,103 @@ fun DrawScope.drawMochiBlockTile(
         style = Stroke(width = 1.1f)
     )
 }
+
+private data class ConfettiPiece(
+    val xFraction: Float,
+    val startOffset: Float,
+    val speed: Float,
+    val swayAmplitude: Float,
+    val swayPhase: Float,
+    val sizeDp: Float,
+    val shapeKind: Int,
+    val color: Color
+)
+
+/**
+ * Hiệu ứng pháo giấy pastel rơi lấp lánh toàn màn hình cho giao diện chúc mừng mốc điểm.
+ */
+@Composable
+fun MochiConfettiCanvas(modifier: Modifier = Modifier) {
+    val confettiPieces = remember {
+        val colors = listOf(
+            MochiPinkMain,
+            MochiMintMain,
+            MochiLavenderMain,
+            MochiButterMain,
+            MochiPinkLight,
+            MochiMintLight,
+            MochiButterLight
+        )
+        List(44) { index ->
+            val seed = (index * 37 + 13) % 100
+            val seed2 = (index * 53 + 29) % 100
+            ConfettiPiece(
+                xFraction = (index + 0.5f) / 44f,
+                startOffset = seed / 100f,
+                speed = 0.65f + (seed2 % 55) / 100f,
+                swayAmplitude = 14f + (seed % 24),
+                swayPhase = (index * 0.7f),
+                sizeDp = 7f + (seed2 % 7),
+                shapeKind = index % 3,
+                color = colors[index % colors.size]
+            )
+        }
+    }
+
+    val infiniteTransition = rememberInfiniteTransition(label = "mochi_confetti")
+    val progress by infiniteTransition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 3600, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "confetti_progress"
+    )
+
+    Canvas(modifier = modifier.fillMaxSize()) {
+        val w = size.width
+        val h = size.height
+        for (piece in confettiPieces) {
+            val cycleY = (piece.startOffset + progress * piece.speed) % 1f
+            val y = -30f + cycleY * (h + 60f)
+            val sway = sin((progress * 2.0 * PI * 2.0) + piece.swayPhase).toFloat() * piece.swayAmplitude
+            val x = (piece.xFraction * w + sway).coerceIn(0f, w)
+            val s = piece.sizeDp * density
+            val alpha = when {
+                cycleY < 0.08f -> cycleY / 0.08f
+                cycleY > 0.88f -> ((1f - cycleY) / 0.12f).coerceIn(0f, 1f)
+                else -> 0.92f
+            }
+
+            when (piece.shapeKind) {
+                0 -> {
+                    // Mảnh pháo giấy bo tròn dạng thanh pastel nghiêng nhẹ
+                    drawRoundRect(
+                        color = piece.color.copy(alpha = alpha),
+                        topLeft = Offset(x - s * 0.65f, y - s * 0.35f),
+                        size = Size(s * 1.3f, s * 0.7f),
+                        cornerRadius = CornerRadius(s * 0.3f, s * 0.3f)
+                    )
+                }
+                1 -> {
+                    // Viên kẹo mochi chấm tròn pastel
+                    drawCircle(
+                        color = piece.color.copy(alpha = alpha),
+                        radius = s * 0.44f,
+                        center = Offset(x, y)
+                    )
+                }
+                else -> {
+                    // Ngôi sao 4 cánh lấp lánh
+                    drawMiniSparkle(
+                        center = Offset(x, y),
+                        radius = s * 0.65f,
+                        color = piece.color.copy(alpha = alpha)
+                    )
+                }
+            }
+        }
+    }
+}
+

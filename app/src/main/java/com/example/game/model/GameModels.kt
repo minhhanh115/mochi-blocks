@@ -1,6 +1,22 @@
 package com.example.game.model
 
 /**
+ * Ba chế độ chơi với tốc độ tăng độ khó và điểm cao nhất lưu riêng biệt.
+ */
+enum class GameMode(
+    val storageKey: String,
+    val difficultyStepScore: Int
+) {
+    EASY(storageKey = "easy", difficultyStepScore = 500),
+    MEDIUM(storageKey = "medium", difficultyStepScore = 300),
+    HARD(storageKey = "hard", difficultyStepScore = 150);
+
+    fun difficultyLevelForScore(score: Int): Int {
+        return (score.coerceAtLeast(0)) / difficultyStepScore
+    }
+}
+
+/**
  * Bốn gam màu pastel ngọt ngào như bánh mochi: hồng phấn, xanh bạc hà, tím lavender và vàng bơ.
  */
 enum class BlockColor {
@@ -62,6 +78,16 @@ data class ScoreFeedback(
 )
 
 /**
+ * Trạng thái giao diện chúc mừng khi người chơi vừa vượt một mốc điểm của chế độ đang chơi.
+ * Mỗi mốc chỉ hiển thị một lần trong suốt một ván chơi.
+ */
+data class MilestoneCelebration(
+    val milestoneScore: Int,
+    val level: Int,
+    val mode: GameMode
+)
+
+/**
  * Dự đoán kết quả khi người chơi đang kéo khối di chuột/ngón tay qua một vị trí trên lưới.
  */
 data class PlacementPreview(
@@ -74,15 +100,20 @@ data class PlacementPreview(
 )
 
 /**
- * Trạng thái toàn cục của ván chơi Mochi Blocks.
+ * Trạng thái toàn cục của ứng dụng Mochi Blocks (gồm màn hình chọn chế độ và ván chơi đang diễn ra).
  */
 data class GameUiState(
+    val selectedMode: GameMode? = null,
+    val highScoresByMode: Map<GameMode, Int> = GameMode.entries.associateWith { 0 },
     val board: List<List<BlockColor?>>,
     val tray: List<TrayPiece?>,
     val placeableTrayIndices: Set<Int>,
     val score: Int = 0,
     val highScore: Int = 0,
     val isNewRecord: Boolean = false,
+    val difficultyLevel: Int = 0,
+    val shownMilestones: Set<Int> = emptySet(),
+    val activeMilestoneCelebration: MilestoneCelebration? = null,
     val consecutiveClears: Int = 0,
     val clearingCells: List<ClearingCell> = emptyList(),
     val lastFeedback: ScoreFeedback? = null,

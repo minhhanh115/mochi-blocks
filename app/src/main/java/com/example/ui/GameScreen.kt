@@ -1,5 +1,6 @@
 package com.example.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateIntAsState
 import androidx.compose.animation.core.spring
@@ -26,6 +27,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.outlined.HelpOutline
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.LocalFireDepartment
@@ -60,6 +62,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
 import com.example.game.GameViewModel
 import com.example.game.logic.GameEngine
+import com.example.game.model.GameMode
 import com.example.game.model.PlacementPreview
 import com.example.game.model.ScoreFeedback
 import com.example.game.model.TrayPiece
@@ -69,8 +72,9 @@ import com.example.ui.components.GameBoardCanvas
 import com.example.ui.components.GameOverDialog
 import com.example.ui.components.GameRulesDialog
 import com.example.ui.components.GridBounds
+import com.example.ui.components.LeaveGameConfirmDialog
 import com.example.ui.components.MochiCrownIcon
-import com.example.ui.components.MochiMascotEmblem
+import com.example.ui.components.MochiMilestoneCelebrationDialog
 import com.example.ui.components.MochiPastelBackground
 import com.example.ui.components.MochiReplayIcon
 import com.example.ui.components.MochiScoreIcon
@@ -83,7 +87,6 @@ import com.example.ui.theme.MochiCardTinted
 import com.example.ui.theme.MochiHairline
 import com.example.ui.theme.MochiMintAccent
 import com.example.ui.theme.MochiMutedText
-import com.example.ui.theme.MochiPinkGlow
 import com.example.ui.theme.MochiPrimaryText
 import kotlinx.coroutines.delay
 import kotlin.math.hypot
@@ -96,11 +99,12 @@ private data class ActiveDragState(
 )
 
 /**
- * Màn hình chính của trò chơi Mochi Blocks (nền tối dịu mắt kết hợp khối pastel dễ thương).
+ * Màn hình chơi chính gọn gàng với nhãn ngắn, giao diện chúc mừng mốc điểm mochi và nút "?" cho hướng dẫn chi tiết.
  */
 @Composable
 fun MochiBlocksScreen(
     viewModel: GameViewModel,
+    activeMode: GameMode,
     modifier: Modifier = Modifier
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -110,8 +114,22 @@ fun MochiBlocksScreen(
     var gridBounds by remember { mutableStateOf(GridBounds()) }
     var activeDrag by remember { mutableStateOf<ActiveDragState?>(null) }
     var showRestartDialog by remember { mutableStateOf(false) }
+    var showLeaveDialog by remember { mutableStateOf(false) }
     var showRulesDialog by remember { mutableStateOf(false) }
     var visibleFeedback by remember { mutableStateOf<ScoreFeedback?>(null) }
+
+    val handleBackRequest: () -> Unit = {
+        if (uiState.activeMilestoneCelebration != null) {
+            viewModel.dismissMilestoneCelebration()
+        } else if (uiState.score > 0 && !uiState.isGameOver) {
+            showLeaveDialog = true
+        } else {
+            activeDrag = null
+            viewModel.returnToModeSelection()
+        }
+    }
+
+    BackHandler(onBack = handleBackRequest)
 
     LaunchedEffect(uiState.lastFeedback?.id) {
         val fb = uiState.lastFeedback
@@ -169,12 +187,15 @@ fun MochiBlocksScreen(
         label = "high_score_counter"
     )
 
+    val modeName = modeDisplayName(activeMode)
+    val modeColor = modeAccentColor(activeMode)
+    val isBoardInteractive = !uiState.isGameOver && uiState.activeMilestoneCelebration == null
+
     Box(
         modifier = modifier
             .fillMaxSize()
             .testTag("game_root")
     ) {
-        // Nền tối pastel êm dịu
         MochiPastelBackground()
 
         BoxWithConstraints(
@@ -186,7 +207,7 @@ fun MochiBlocksScreen(
             contentAlignment = Alignment.TopCenter
         ) {
             val maxContentWidth = min(maxWidth, 460.dp)
-            val reservedVerticalSpace = 296.dp
+            val reservedVerticalSpace = 300.dp
             val boardTargetSize = min(
                 maxContentWidth,
                 (maxHeight - reservedVerticalSpace).coerceAtLeast(220.dp)
@@ -199,12 +220,16 @@ fun MochiBlocksScreen(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.SpaceBetween
             ) {
-                // PHẦN TRÊN: Tiêu đề Mochi Blocks + Thẻ Điểm hiện tại & Điểm cao nhất
+                // PHẦN TRÊN: Nút quay lại + Tiêu đề & nhãn chế độ + Thẻ Điểm & Kỷ lục
                 Column(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     TopHeaderBar(
+                        modeName = modeName,
+                        modeAccent = modeColor,
+                        difficultyLevel = uiState.difficultyLevel,
+                        onBackToModes = handleBackRequest,
                         onShowRules = { showRulesDialog = true },
                         onRequestRestart = {
                             if (uiState.score > 0 && !uiState.isGameOver) {
@@ -225,16 +250,12 @@ fun MochiBlocksScreen(
                     )
                 }
 
-                // PHẦN GIỮA: Dải phản hồi điểm/combo + Lưới 8x8
+                // PHẦN GIỮA: Phản hồi điểm cộng ngắn + Lưới 8x8
                 Column(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    ScoreFeedbackBanner(
-                        feedback = visibleFeedback,
-                        hasUnplaceablePiece = uiState.tray.any { it != null } &&
-                            uiState.placeableTrayIndices.size < uiState.tray.count { it != null }
-                    )
+                    ScoreFeedbackPillSlot(feedback = visibleFeedback)
 
                     Spacer(modifier = Modifier.height(6.dp))
 
@@ -257,7 +278,7 @@ fun MochiBlocksScreen(
                         tray = uiState.tray,
                         placeableIndices = uiState.placeableTrayIndices,
                         draggingTrayIndex = activeDrag?.trayIndex,
-                        isInteractionEnabled = !uiState.isGameOver,
+                        isInteractionEnabled = isBoardInteractive,
                         onDragStart = { index, fingerInRoot ->
                             val piece = uiState.tray.getOrNull(index)
                             if (piece != null) {
@@ -304,15 +325,33 @@ fun MochiBlocksScreen(
             )
         }
 
+        // Giao diện chúc mừng phong cách mochi khi vượt mốc điểm (mỗi mốc chỉ hiện 1 lần trong ván)
+        val celebration = uiState.activeMilestoneCelebration
+        if (celebration != null && !uiState.isGameOver) {
+            MochiMilestoneCelebrationDialog(
+                milestoneScore = celebration.milestoneScore,
+                level = celebration.level,
+                modeName = modeName,
+                modeAccent = modeColor,
+                onContinue = { viewModel.dismissMilestoneCelebration() }
+            )
+        }
+
         // Hộp thoại kết thúc trò chơi
         if (uiState.isGameOver) {
             GameOverDialog(
+                modeName = modeName,
+                modeAccent = modeColor,
                 score = uiState.score,
                 highScore = uiState.highScore,
                 isNewRecord = uiState.isNewRecord,
                 onPlayAgain = {
                     activeDrag = null
                     viewModel.restartGame()
+                },
+                onBackToModes = {
+                    activeDrag = null
+                    viewModel.returnToModeSelection()
                 }
             )
         }
@@ -329,7 +368,19 @@ fun MochiBlocksScreen(
             )
         }
 
-        // Hộp thoại luật chơi
+        // Hộp thoại xác nhận quay lại chọn chế độ
+        if (showLeaveDialog) {
+            LeaveGameConfirmDialog(
+                onConfirm = {
+                    showLeaveDialog = false
+                    activeDrag = null
+                    viewModel.returnToModeSelection()
+                },
+                onDismiss = { showLeaveDialog = false }
+            )
+        }
+
+        // Hộp thoại hướng dẫn chi tiết (nút "?")
         if (showRulesDialog) {
             GameRulesDialog(onDismiss = { showRulesDialog = false })
         }
@@ -338,6 +389,10 @@ fun MochiBlocksScreen(
 
 @Composable
 private fun TopHeaderBar(
+    modeName: String,
+    modeAccent: Color,
+    difficultyLevel: Int,
+    onBackToModes: () -> Unit,
     onShowRules: () -> Unit,
     onRequestRestart: () -> Unit
 ) {
@@ -347,34 +402,68 @@ private fun TopHeaderBar(
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
         Row(
+            modifier = Modifier.weight(1f),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            Box(
-                modifier = Modifier
-                    .size(42.dp)
-                    .shadow(6.dp, CircleShape, ambientColor = Color.Black.copy(alpha = 0.45f))
-                    .clip(CircleShape)
-                    .background(MochiCardSurface)
-                    .border(1.4.dp, MochiPinkGlow.copy(alpha = 0.6f), CircleShape),
-                contentAlignment = Alignment.Center
+            IconButton(
+                onClick = onBackToModes,
+                modifier = Modifier.testTag("back_to_modes_button")
             ) {
-                MochiMascotEmblem(modifier = Modifier.size(30.dp))
+                Box(
+                    modifier = Modifier
+                        .size(38.dp)
+                        .clip(CircleShape)
+                        .background(MochiCardSurface)
+                        .border(1.dp, MochiHairline, CircleShape),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                        contentDescription = stringResource(R.string.cd_back_to_modes),
+                        tint = MochiPrimaryText,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
             }
 
-            Text(
-                text = stringResource(R.string.app_name),
-                style = MaterialTheme.typography.headlineSmall,
-                color = MochiPrimaryText,
-                fontWeight = FontWeight.Bold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
+            Column(
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                Text(
+                    text = stringResource(R.string.app_name),
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MochiPrimaryText,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(50))
+                        .background(modeAccent.copy(alpha = 0.16f))
+                        .border(1.dp, modeAccent.copy(alpha = 0.55f), RoundedCornerShape(50))
+                        .padding(horizontal = 9.dp, vertical = 1.5.dp)
+                        .testTag("active_mode_badge")
+                ) {
+                    Text(
+                        text = stringResource(
+                            R.string.mode_badge_with_level,
+                            modeName,
+                            difficultyLevel + 1
+                        ),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = modeAccent,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1
+                    )
+                }
+            }
         }
 
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp)
+            horizontalArrangement = Arrangement.spacedBy(2.dp)
         ) {
             IconButton(
                 onClick = onShowRules,
@@ -432,7 +521,6 @@ private fun ScoreCardsRow(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        // Thẻ điểm hiện tại
         val scoreShape = RoundedCornerShape(20.dp)
         Column(
             modifier = Modifier
@@ -503,7 +591,6 @@ private fun ScoreCardsRow(
             )
         }
 
-        // Thẻ điểm cao nhất
         val bestShape = RoundedCornerShape(20.dp)
         Column(
             modifier = Modifier
@@ -547,15 +634,17 @@ private fun ScoreCardsRow(
     }
 }
 
+/**
+ * Vùng hiển thị ngắn gọn điểm cộng/combo sau mỗi lượt đặt (không hiện dòng chữ hướng dẫn dư thừa).
+ */
 @Composable
-private fun ScoreFeedbackBanner(
-    feedback: ScoreFeedback?,
-    hasUnplaceablePiece: Boolean
+private fun ScoreFeedbackPillSlot(
+    feedback: ScoreFeedback?
 ) {
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .height(30.dp),
+            .height(28.dp),
         contentAlignment = Alignment.Center
     ) {
         AnimatedVisibility(
@@ -620,20 +709,6 @@ private fun ScoreFeedbackBanner(
                     )
                 }
             }
-        }
-
-        if (feedback == null) {
-            Text(
-                text = if (hasUnplaceablePiece) {
-                    stringResource(R.string.hint_no_space_warning)
-                } else {
-                    stringResource(R.string.hint_drag_to_place)
-                },
-                style = MaterialTheme.typography.bodyMedium,
-                color = MochiMutedText,
-                fontWeight = FontWeight.Medium,
-                maxLines = 1
-            )
         }
     }
 }

@@ -5,6 +5,7 @@ import com.example.game.GameViewModel
 import com.example.game.logic.GameEngine
 import com.example.game.model.BlockColor
 import com.example.game.model.BlockShapes
+import com.example.game.model.GameMode
 import com.example.game.model.TrayPiece
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -12,13 +13,19 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import kotlin.random.Random
 
 class GameEngineTest {
 
-    private class FakeHighScoreRepository(private var best: Int = 0) : HighScoreRepository {
-        override fun getHighScore(): Int = best
-        override fun saveHighScore(score: Int) {
-            if (score > best) best = score
+    private class FakeHighScoreRepository(
+        initial: Map<GameMode, Int> = emptyMap()
+    ) : HighScoreRepository {
+        private val scores = initial.toMutableMap()
+        override fun getHighScore(mode: GameMode): Int = scores[mode] ?: 0
+        override fun saveHighScore(mode: GameMode, score: Int) {
+            if (score > getHighScore(mode)) {
+                scores[mode] = score
+            }
         }
     }
 
@@ -95,6 +102,45 @@ class GameEngineTest {
     }
 
     @Test
+    fun `difficulty levels scale at 500, 300, and 150 points and increase complex and large weights`() {
+        assertEquals(0, GameMode.EASY.difficultyLevelForScore(499))
+        assertEquals(1, GameMode.EASY.difficultyLevelForScore(500))
+        assertEquals(0, GameMode.MEDIUM.difficultyLevelForScore(299))
+        assertEquals(1, GameMode.MEDIUM.difficultyLevelForScore(300))
+        assertEquals(0, GameMode.HARD.difficultyLevelForScore(149))
+        assertEquals(1, GameMode.HARD.difficultyLevelForScore(150))
+
+        val easyStart = BlockShapes.weightsFor(GameMode.EASY, 0)
+        val easyLater = BlockShapes.weightsFor(GameMode.EASY, 4)
+        val hardStart = BlockShapes.weightsFor(GameMode.HARD, 0)
+
+        // Easy starts mostly tiny/small
+        assertTrue(easyStart.tinyWeight + easyStart.smallWeight > easyStart.complexWeight + easyStart.largeWeight)
+        // Difficulty ramp increases complex + large share
+        assertTrue(easyLater.complexWeight + easyLater.largeWeight > easyStart.complexWeight + easyStart.largeWeight)
+        // Hard starts with strong large block weight right from score 0
+        assertTrue(hardStart.largeWeight > easyStart.largeWeight)
+    }
+
+    @Test
+    fun `new tray always includes at least one placeable block whenever a 1x1 slot exists`() {
+        val engine = GameEngine(Random(42))
+        // Checkerboard board where ONLY 1x1 blocks can fit anywhere
+        val tightBoard = List(GameEngine.BOARD_SIZE) { r ->
+            List(GameEngine.BOARD_SIZE) { c ->
+                if ((r + c) % 2 == 0) BlockColor.MOCHI_MINT else null
+            }
+        }
+        assertTrue(engine.hasSpaceForSingleCell(tightBoard))
+
+        repeat(50) {
+            val tray = engine.generateTray(tightBoard, GameMode.HARD, difficultyLevel = 5)
+            val placeable = engine.findPlaceableIndices(tightBoard, tray)
+            assertTrue("Expected at least one placeable piece on non-full board", placeable.isNotEmpty())
+        }
+    }
+
+    @Test
     fun `game detects game over when no remaining tray piece fits`() {
         val engine = GameEngine()
         val fullBoard = List(GameEngine.BOARD_SIZE) { r ->
@@ -112,21 +158,102 @@ class GameEngineTest {
     }
 
     @Test
-    fun `viewModel persists high score and deals 3 new pieces after all 3 are placed`() {
-        val repo = FakeHighScoreRepository(best = 2)
+    fun `viewModel starts at mode selection and persists high scores separately per mode`() {
+        val repo = FakeHighScoreRepository(
+            mapOf(
+                GameMode.EASY to 2,
+                GameMode.MEDIUM to 25,
+                GameMode.HARD to 100
+            )
+        )
         val vm = GameViewModel(
             highScoreRepository = repo,
             clearAnimationDurationMs = 0L
         )
 
-        val initialState = vm.uiState.value
-        assertEquals(2, initialState.highScore)
-        assertEquals(3, initialState.tray.count { it != null })
+        // Starts on Mode Selection screen
+        assertNull(vm.uiState.value.selectedMode)
+        assertEquals(2, vm.uiState.value.highScoresByMode[GameMode.EASY])
+        assertEquals(25, vm.uiState.value.highScoresByMode[GameMode.MEDIUM])
+        assertEquals(100, vm.uiState.value.highScoresByMode[GameMode.HARD])
 
-        val firstPiece = initialState.tray[0]!!
+        // Select Easy mode and place first piece
+        vm.selectMode(GameMode.EASY)
+        assertEquals(GameMode.EASY, vm.uiState.value.selectedMode)
+        assertEquals(2, vm.uiState.value.highScore)
+        val firstPiece = vm.uiState.value.tray[0]!!
         assertTrue(vm.tryPlacePiece(0, 0, 0))
         assertNull(vm.uiState.value.tray[0])
         assertTrue(vm.uiState.value.score >= firstPiece.shape.cellCount)
-        assertEquals(maxOf(2, vm.uiState.value.score), repo.getHighScore())
+        assertEquals(maxOf(2, vm.uiState.value.score), repo.getHighScore(GameMode.EASY))
+        // Medium and Hard high scores remain untouched
+        assertEquals(25, repo.getHighScore(GameMode.MEDIUM))
+        assertEquals(100, repo.getHighScore(GameMode.HARD))
+
+        // Return to mode selection refreshes menu state
+        vm.returnToModeSelection()
+        assertNull(vm.uiState.value.selectedMode)
+        assertEquals(repo.getHighScore(GameMode.EASY), vm.uiState.value.highScoresByMode[GameMode.EASY])
+    }
+
+    @Test
+    fun `crossing a mode milestone triggers celebration once per game while preserving board and score`() {
+        val repo = FakeHighScoreRepository()
+        val vm = GameViewModel(
+            highScoreRepository = repo,
+            engine = GameEngine(Random(7)),
+            clearAnimationDurationMs = 0L
+        )
+        vm.selectMode(GameMode.HARD) // Milestone every 150 points
+
+        var celebrationTriggered = false
+        var safetyCounter = 0
+        while (!celebrationTriggered && !vm.uiState.value.isGameOver && safetyCounter < 200) {
+            safetyCounter++
+            val state = vm.uiState.value
+            val placed = placeFirstAvailablePiece(vm, state.board, state.tray)
+            if (!placed) break
+            val after = vm.uiState.value
+            if (after.activeMilestoneCelebration != null) {
+                celebrationTriggered = true
+                assertEquals(150, after.activeMilestoneCelebration!!.milestoneScore)
+                assertTrue(after.score >= 150)
+                val boardBeforeDismiss = after.board
+                val scoreBeforeDismiss = after.score
+                vm.dismissMilestoneCelebration()
+                assertNull(vm.uiState.value.activeMilestoneCelebration)
+                assertEquals(boardBeforeDismiss, vm.uiState.value.board)
+                assertEquals(scoreBeforeDismiss, vm.uiState.value.score)
+                assertTrue(150 in vm.uiState.value.shownMilestones)
+            }
+        }
+
+        // If milestone 150 was reached, another placement below 300 must NOT re-trigger 150
+        if (celebrationTriggered && !vm.uiState.value.isGameOver) {
+            val state = vm.uiState.value
+            placeFirstAvailablePiece(vm, state.board, state.tray)
+            if (vm.uiState.value.score < 300) {
+                assertNull(vm.uiState.value.activeMilestoneCelebration)
+            }
+        }
+    }
+
+    private fun placeFirstAvailablePiece(
+        vm: GameViewModel,
+        board: List<List<BlockColor?>>,
+        tray: List<TrayPiece?>
+    ): Boolean {
+        val engine = GameEngine()
+        for (i in tray.indices) {
+            val piece = tray[i] ?: continue
+            for (r in 0 until GameEngine.BOARD_SIZE) {
+                for (c in 0 until GameEngine.BOARD_SIZE) {
+                    if (engine.canPlace(board, piece.shape, r, c)) {
+                        return vm.tryPlacePiece(i, r, c)
+                    }
+                }
+            }
+        }
+        return false
     }
 }

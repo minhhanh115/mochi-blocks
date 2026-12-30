@@ -23,6 +23,15 @@
 - **Xóa hàng và cột**: Khi bất kỳ hàng ngang hoặc cột dọc nào đầy đủ 8 ô, toàn bộ hàng/cột đó sẽ phát sáng và mờ dần rồi bị xóa. Hỗ trợ xóa đồng thời nhiều hàng và nhiều cột trong cùng một nước đi.
 - **Điều kiện thua**: Khi không còn vị trí hợp lệ nào trên lưới cho tất cả các khối còn lại trong khay, trò chơi kết thúc và hiển thị hộp thoại tổng kết điểm cùng nút **Chơi lại**.
 
+### Chế độ chơi & Độ khó tăng dần
+- **Màn hình chọn 3 chế độ** ngay khi mở ứng dụng: **Dễ**, **Trung bình** và **Khó**, hiển thị điểm cao nhất riêng của từng chế độ và cho phép quay lại chọn chế độ bất cứ lúc nào.
+- **Chơi liên tục, khó dần theo điểm (không chia màn)**: Khi điểm vượt các mốc quy định, tỷ lệ xuất hiện khối lớn và khối hình phức tạp sẽ tăng dần, đồng thời hiển thị **giao diện chúc mừng phong cách mochi** (mochi mặt cười, pháo giấy pastel và mốc điểm vừa đạt, mỗi mốc chỉ hiện một lần trong ván, giữ nguyên bảng và điểm hiện tại):
+  - **Dễ**: Tăng độ khó chậm sau mỗi **500 điểm**, ban đầu chủ yếu là các khối nhỏ.
+  - **Trung bình**: Tăng độ khó sau mỗi **300 điểm** với nhịp chơi cân bằng.
+  - **Khó**: Tăng độ khó sau mỗi **150 điểm**, ngay từ đầu đã có khối lớn và hình phức tạp.
+- **Đảm bảo lượt khối hợp lệ**: Mỗi lần phát 3 khối mới luôn đảm bảo có ít nhất **1 khối đặt được** nếu bảng còn chỗ cho khối 1 ô.
+- **Lưu kỷ lục theo từng chế độ**: Điểm cao nhất được lưu riêng biệt cho từng chế độ (**Dễ**, **Trung bình**, **Khó**) bằng `SharedPreferences`.
+
 ### Hệ thống tính điểm & lưu kỷ lục
 - **Đặt khối**: Cộng **1 điểm** cho mỗi ô đặt xuống lưới.
 - **Xóa hàng/cột**: Mỗi hàng/cột xóa được **10 điểm**, nhân với tổng số hàng/cột xóa cùng lúc (`10 × N × N`, ví dụ xóa 1 hàng = 10 điểm, xóa cùng lúc 2 hàng/cột = 40 điểm, 3 hàng/cột = 90 điểm).
@@ -50,11 +59,12 @@ Logic trò chơi được tách biệt hoàn toàn khỏi giao diện Jetpack Co
 - `app/src/main/java/com/example/game/`
   - `GameViewModel.kt`: Quản lý luồng trạng thái `StateFlow<GameUiState>`, điều phối hiệu ứng xóa hàng và lưu kỷ lục.
 - `app/src/main/java/com/example/ui/`
-  - `GameScreen.kt`: Màn hình chính màn hình dọc gồm thanh tiêu đề, thẻ điểm hiện tại & điểm cao nhất, lưới 8×8, khay 3 khối và lớp phủ kéo thả.
+  - `ModeSelectionScreen.kt`: Màn hình chọn 3 chế độ (Dễ, Trung bình, Khó) kèm kỷ lục riêng của từng chế độ.
+  - `GameScreen.kt`: Màn hình chính màn hình dọc gọn gàng với nhãn ngắn gồm thanh tiêu đề, nút quay lại chọn chế độ, nhãn chế độ đang chơi, giao diện chúc mừng vượt mốc mochi, thẻ điểm hiện tại & điểm cao nhất, lưới 8×8, khay 3 khối và lớp phủ kéo thả.
   - `components/GameBoardCanvas.kt`: Vẽ lưới 8×8 nền tối, bóng xem trước và hiệu ứng mờ dần khi xóa.
   - `components/BlockTray.kt`: Khay 3 khối chờ và khối nổi phía trên ngón tay khi kéo.
-  - `components/MochiVisuals.kt`: Nền tối pastel, khối mochi bo tròn mềm và bộ icon đồng bộ (mặt cười mochi, ngôi sao điểm, vương miện kỷ lục, mochi hộp thoại thua và mũi tên chơi lại).
-  - `components/GameDialogs.kt`: Hộp thoại thua, xác nhận chơi lại và hướng dẫn luật chơi.
+  - `components/MochiVisuals.kt`: Nền tối pastel, khối mochi bo tròn mềm, hiệu ứng pháo giấy pastel và bộ icon đồng bộ (mặt cười mochi, ngôi sao điểm, vương miện kỷ lục, mochi hộp thoại thua và mũi tên chơi lại).
+  - `components/GameDialogs.kt`: Giao diện chúc mừng mốc điểm mochi, hộp thoại thua, xác nhận chơi lại/đổi chế độ và hướng dẫn chi tiết trong nút `?`.
   - `theme/`: Bộ màu sắc nền tối tím than kết hợp pastel độ tương phản cao, kiểu chữ tiếng Việt (`Be Vietnam Pro`, `Quicksand`) và giao diện Material 3.
 
 ---

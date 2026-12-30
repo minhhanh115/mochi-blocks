@@ -4,6 +4,7 @@ import com.example.game.model.BlockColor
 import com.example.game.model.BlockShape
 import com.example.game.model.BlockShapes
 import com.example.game.model.ClearingCell
+import com.example.game.model.GameMode
 import com.example.game.model.GridCell
 import com.example.game.model.PlacementPreview
 import com.example.game.model.TrayPiece
@@ -49,14 +50,60 @@ class GameEngine(
         return List(BOARD_SIZE) { List<BlockColor?>(BOARD_SIZE) { null } }
     }
 
-    fun generateTray(): List<TrayPiece> {
-        return List(TRAY_SIZE) {
+    /**
+     * Kiểm tra bảng có còn ít nhất một ô trống (tức còn chỗ cho khối 1 ô) hay không.
+     */
+    fun hasSpaceForSingleCell(board: List<List<BlockColor?>>): Boolean {
+        return canPlaceAnywhere(board, BlockShapes.SINGLE_1X1)
+    }
+
+    /**
+     * Phát 3 khối mới theo chế độ chơi và cấp độ khó hiện tại.
+     * Đảm bảo: nếu bảng còn chỗ cho khối 1 ô thì trong 3 khối mới luôn có ít nhất 1 khối đặt được.
+     */
+    fun generateTray(
+        board: List<List<BlockColor?>>,
+        mode: GameMode = GameMode.MEDIUM,
+        difficultyLevel: Int = 0
+    ): List<TrayPiece> {
+        val pieces = MutableList(TRAY_SIZE) {
             TrayPiece(
                 instanceId = nextPieceId++,
-                shape = BlockShapes.randomShape(random),
+                shape = BlockShapes.randomShape(mode, difficultyLevel, random),
                 color = BlockShapes.randomColor(random)
             )
         }
+
+        if (hasSpaceForSingleCell(board) && pieces.none { canPlaceAnywhere(board, it.shape) }) {
+            val guaranteedShape = pickGuaranteedPlaceableShape(board, mode, difficultyLevel)
+            val replaceIndex = random.nextInt(TRAY_SIZE)
+            pieces[replaceIndex] = TrayPiece(
+                instanceId = nextPieceId++,
+                shape = guaranteedShape,
+                color = BlockShapes.randomColor(random)
+            )
+        }
+
+        return pieces
+    }
+
+    private fun pickGuaranteedPlaceableShape(
+        board: List<List<BlockColor?>>,
+        mode: GameMode,
+        difficultyLevel: Int
+    ): BlockShape {
+        val placeablePool = BlockShapes.allShapes.filter { canPlaceAnywhere(board, it) }
+        if (placeablePool.isEmpty()) return BlockShapes.SINGLE_1X1
+
+        // Ưu tiên chọn ngẫu nhiên theo đúng trọng số chế độ trong các khối đặt được
+        val placeableSet = placeablePool.toSet()
+        repeat(12) {
+            val candidate = BlockShapes.randomShape(mode, difficultyLevel, random)
+            if (candidate in placeableSet) {
+                return candidate
+            }
+        }
+        return placeablePool[random.nextInt(placeablePool.size)]
     }
 
     /**

@@ -6,10 +6,14 @@ import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.animation.Crossfade
+import androidx.compose.runtime.getValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.data.SharedPrefsHighScoreRepository
 import com.example.game.GameViewModel
 import com.example.ui.MochiBlocksScreen
+import com.example.ui.ModeSelectionScreen
 import com.example.ui.theme.MochiBlocksTheme
 
 class MainActivity : ComponentActivity() {
@@ -27,7 +31,24 @@ class MainActivity : ComponentActivity() {
                 val gameViewModel: GameViewModel = viewModel(
                     factory = GameViewModel.factory(highScoreRepository)
                 )
-                MochiBlocksScreen(viewModel = gameViewModel)
+                val uiState by gameViewModel.uiState.collectAsStateWithLifecycle()
+
+                Crossfade(
+                    targetState = uiState.selectedMode,
+                    label = "screen_transition"
+                ) { activeMode ->
+                    if (activeMode == null) {
+                        ModeSelectionScreen(
+                            highScoresByMode = uiState.highScoresByMode,
+                            onSelectMode = { mode -> gameViewModel.selectMode(mode) }
+                        )
+                    } else {
+                        MochiBlocksScreen(
+                            viewModel = gameViewModel,
+                            activeMode = activeMode
+                        )
+                    }
+                }
             }
         }
     }
